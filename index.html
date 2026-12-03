@@ -113,9 +113,18 @@
     <img class="bg" data-src="bg_map">
     <img class="u tap" data-ui="map_back" data-go="home">
     <img class="u" data-ui="map_title">
+    <svg id="map-route" class="u" data-xy="0,0,1242,2688" viewBox="0 0 1242 2688"></svg>
     <div id="map-marks"></div>
-    <img class="u" data-ui="map_pin" id="map-pin">
-    <div class="u" id="map-status" data-xy="60,2420,1122,160"></div>
+    <div id="me" class="u" style="display:none"><div class="me-acc"></div><div class="me-dot"></div><div class="me-label">你</div></div>
+    <div class="u paper" id="nav-panel" data-xy="50,2310,1142,330">
+      <div id="nav-arrow"><svg viewBox="0 0 24 24" width="62%" height="62%"><path d="M12 2 L20 20 L12 15.5 L4 20 Z" fill="#fff" stroke="#2b2622" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
+      <div id="nav-text"></div>
+    </div>
+    <div class="u map-tools" data-xy="760,40,440,130">
+      <button class="tool tap" id="btn-sim-off" style="display:none">取消模擬</button>
+      <button class="tool tap" id="btn-compass">🧭 指南針</button>
+      <button class="tool tap debug-only" id="btn-collect">📍 採集</button>
+    </div>
   </section>
 
   <!-- ============ 上方列＋下方分頁（多個畫面共用） ============ -->
@@ -139,6 +148,7 @@
 
 <script src="js/store.js"></script>
 <script src="js/ui-boxes.js"></script>
+<script src="js/points.js"></script>
 <script src="js/data.js"></script>
 <script src="js/app.js"></script>
 <!--

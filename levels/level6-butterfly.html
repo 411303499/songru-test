@@ -6,6 +6,7 @@
 <title>第六關｜蝴蝶攝影師</title>
 <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
 <script src="../js/store.js"></script>
+<script src="../js/points.js"></script>
 <script src="../js/ar-common.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../css/level.css">
@@ -79,7 +80,7 @@
     <div class="mimi">🦋📸🦋</div>
     <h1>第六關完成！</h1>
     <p>你拍到了 3 種蝴蝶，已經收進圖鑑囉～</p>
-    <div class="big">+<span id="reward">50</span> 飛牛幣</div>
+    <div class="big">+<span id="reward">200</span> 飛牛幣</div>
     <div class="muted">目前共有 <b id="coins">0</b> 飛牛幣</div>
     <div class="fact">🐿️ <b>米米小知識</b><br>
       蝴蝶長大要靠兩種植物：成蟲吸花蜜的<b>蜜源植物</b>，和幼蟲吃的<b>食草</b>。像樺斑蝶的幼蟲最愛吃馬利筋。<br>
@@ -94,7 +95,7 @@
 /* ========= 設定（現場實測後修改） ========= */
 const CONFIG = {
   // TODO：到飛牛牧場蝴蝶生態園區用手機量實際座標再填入（目前為暫定值）
-  checkpoint: { lat: 24.4888, lng: 120.7262, radius: 35 },
+  checkpoint: { lat: 24.4888, lng: 120.7262, radius: 35 }, // 備用；實際座標請改 js/points.js
   perSpecies: 2,          // 每種蝴蝶有幾隻（同一種拍第二次不算）
   flowerCount: 7,         // 花的數量
   flowerDistance: [1.8, 2.8],
@@ -103,7 +104,7 @@ const CONFIG = {
   aimRest: 13,            // 蝴蝶休息時，準心離牠幾度內拍得到
   aimFly: 8,              // 蝴蝶飛行時，準心要更準
   size: 0.22,             // 蝴蝶模型縮放（模型寬約 1.9，縮成翅膀展開約 42 公分；比真的蝴蝶大，手機上才看得到）
-  reward: 50
+  reward: 200
 };
 // TODO：請牧場確認蝴蝶園有哪些蝴蝶；換種類時改名字和顏色即可
 // 三種都用同一個蝴蝶模型，只是換顏色（models/butterfly-紫/橘/白.glb）

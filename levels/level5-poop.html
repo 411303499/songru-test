@@ -6,6 +6,7 @@
 <title>第五關｜牛糞變黃金</title>
 <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
 <script src="../js/store.js"></script>
+<script src="../js/points.js"></script>
 <script src="../js/ar-common.js"></script>
 <script src="../js/farm-models.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet">
@@ -40,10 +41,10 @@
 <section id="s-gps" class="screen active">
   <div class="card">
     <h1>第五關：牛糞變黃金</h1>
-    <div class="muted">距離乳牛生態區還有</div>
+    <div class="muted">距離乳牛育成區還有</div>
     <div class="big" id="dist">定位中…</div>
     <div class="muted" id="acc"></div>
-    <p class="muted">走到乳牛生態區附近，關卡會自動開啟 🐄</p>
+    <p class="muted">走到乳牛育成區附近，關卡會自動開啟 🐄</p>
     <button class="ghost" id="btn-sim">（測試用）模擬已抵達</button>
   </div>
 </section>
@@ -79,7 +80,7 @@
     <div class="mimi">🪱🌱💩</div>
     <h1>第五關完成！</h1>
     <p>牛糞都變成有機肥料了～</p>
-    <div class="big">+<span id="reward">50</span> 飛牛幣</div>
+    <div class="big">+<span id="reward">200</span> 飛牛幣</div>
     <div class="muted">目前共有 <b id="coins">0</b> 飛牛幣</div>
     <div class="fact">🐿️ <b>米米小知識：資源循環</b><br>
       吃牛糞的是黑水虻的<b>幼蟲</b>，牠們很會吃有機廢棄物。幼蟲吃完排出的「蟲糞沙」就是很好的有機肥料，可以拿去種牧草、種蔬菜。<br>
@@ -98,14 +99,14 @@
 /* ========= 設定（現場實測後修改） ========= */
 const CONFIG = {
   // TODO：到飛牛牧場乳牛生態區用手機量實際座標再填入（目前為暫定值）
-  checkpoint: { lat: 24.4900, lng: 120.7240, radius: 30 },
+  checkpoint: { lat: 24.4900, lng: 120.7240, radius: 30 }, // 備用；實際座標請改 js/points.js
   pileCount: 3,          // 牛糞堆數量
   eatTime: 2200,         // 幼蟲吃完一堆牛糞要幾毫秒
   aimAngle: 18,          // 準心離目標幾度內算對準
   cowDistance: 3.4,
   binAngle: 160,         // 飼養箱在玩家身後的方向（度，0 = 正前方）
   binDistance: 1.9,
-  reward: 50
+  reward: 200
 };
 
 const { $, toast, hint, tween } = FN;

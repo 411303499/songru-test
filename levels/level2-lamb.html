@@ -6,6 +6,7 @@
 <title>第二關｜小羊餵奶站</title>
 <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
 <script src="../js/store.js"></script>
+<script src="../js/points.js"></script>
 <script src="../js/ar-common.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../css/level.css">
@@ -96,7 +97,7 @@
     <div class="mimi">🍼🐑🍼</div>
     <h1>第二關完成！</h1>
     <p>小羊們喝得飽飽的，謝謝你～</p>
-    <div class="big">+<span id="reward">50</span> 飛牛幣</div>
+    <div class="big">+<span id="reward">200</span> 飛牛幣</div>
     <div class="muted">目前共有 <b id="coins">0</b> 飛牛幣</div>
     <div class="fact">🐿️ <b>米米小知識</b><br>
       餵小羊的奶要調到接近羊媽媽體溫的溫度，小羊喝了才不會肚子痛。<br>
@@ -111,7 +112,7 @@
 /* ========= 設定（現場實測後修改） ========= */
 const CONFIG = {
   // TODO：到飛牛牧場綿羊區（小羊餵奶處）用手機量實際座標再填入（目前為暫定值）
-  checkpoint: { lat: 24.4912, lng: 120.7253, radius: 30 },
+  checkpoint: { lat: 24.4912, lng: 120.7253, radius: 30 }, // 備用；實際座標請改 js/points.js
   lambCount: 3,          // 小羊數量
   // TODO：請牧場確認小羊喝奶的適當溫度，再調整這個區間
   goodTemp: [38, 41],    // 綠色區間（°C）
@@ -121,7 +122,7 @@ const CONFIG = {
   scale: [10, 60],       // 溫度計刻度範圍
   feedAngle: 20,         // 準心離小羊幾度內算對準
   lambDistance: [2.2, 3.0],
-  reward: 50
+  reward: 200
 };
 
 const { $, toast, hint, tween } = FN;

@@ -11,9 +11,10 @@
 
   const Store = {
     LEVELS: 6,   // 關卡總數
+    START_COINS: 2000,   // 新玩家一開始的飛牛幣（測試方便用；正式版可改回 0）
 
     /* 飛牛幣 */
-    getCoins(){ return parseInt(get('coins')) || 0; },
+    getCoins(){ const v = get('coins'); return v === null ? Store.START_COINS : (parseInt(v) || 0); },
     setCoins(n){ set('coins', Math.max(0, Math.floor(n))); return Store.getCoins(); },
     addCoins(n){ return Store.setCoins(Store.getCoins() + n); },
     /** 扣幣（商城用）。餘額不足回傳 false */

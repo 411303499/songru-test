@@ -188,7 +188,11 @@
       if(m.textContent.trim()==='🐿️') m.innerHTML='<img src="../assets/ui/mimi.webp" alt="米米" style="height:150px">';
     });
     // 網址加 ?skipgps 可直接跳過 GPS（電腦測試用）
-    if(/[?&]skipgps/.test(location.search)) FN.arrive(); else FN.startGPS(opt.checkpoint);
+    // 座標以 js/points.js 為準（手機上採集過的座標也會套用）；關卡內的 CONFIG.checkpoint 只是備用
+    let cp = opt.checkpoint;
+    if(window.FNPoints){ const p = FNPoints.get(opt.level); if(p && p.lat != null) cp = { lat:p.lat, lng:p.lng, radius:p.radius || cp.radius }; }
+    // ?skipgps：電腦測試；?arrived：主遊戲已經偵測到玩家在關卡位置，直接開始
+    if(/[?&](skipgps|arrived)/.test(location.search)) FN.arrive(); else FN.startGPS(cp);
   };
 
   window.FN = FN;

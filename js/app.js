@@ -9,6 +9,7 @@ const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => [...r.querySelectorAll(s)];
 const A = n => `assets/ui/${n}.webp`;
 const DEBUG = /[?&]debug/.test(location.search);
+if(DEBUG) document.body.classList.add('debug');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 /* ---------- 版面：設計稿 1242x2688 等比例縮放 ---------- */
@@ -127,7 +128,6 @@ function go(name, arg){
   $$('.scr').forEach(s => s.classList.toggle('on', s.id === 's-' + name));
   $('#chrome').classList.toggle('on', NAV_SCREENS.includes(name));
   $$('.nav-item').forEach(n => n.classList.toggle('on', n.dataset.nav === NAV_OF[name]));
-  if(current === 'map' && name !== 'map') stopMapGPS();
   current = name;
   if(onEnter[name]) onEnter[name](arg);
   if(name !== 'title') try{ history.replaceState(null, '', '#' + name); }catch(e){}
@@ -195,9 +195,9 @@ function renderWear(){
     layer.appendChild(img(it.art, [x, y, w, w * b[3] / b[2]]));
   });
 }
-onEnter.home = () => { renderWear(); $('#bubble-text').textContent = mimiLines()[lineIdx % mimiLines().length]; renderSteps(); };
-$('#mimi').onclick = () => sayNext(true);
-$('#bubble').onclick = $('#bubble-text').onclick = () => sayNext(false);
+onEnter.home = () => { renderWear(); homeTalked = false; $('#bubble-text').textContent = mimiLines()[lineIdx % mimiLines().length]; renderSteps(); renderHomeNav(); };
+$('#mimi').onclick = () => { homeTalked = true; sayNext(true); };
+$('#bubble').onclick = $('#bubble-text').onclick = () => { homeTalked = true; sayNext(false); };
 $('#btn-map').onclick = () => go('map');
 
 /* ---- 計步：用手機的加速度感測器，在畫面開著時計算步數 ---- */
@@ -313,11 +313,14 @@ function levelCard(L){
     <div class="sub">📍 ${esc(L.area)}${done ? '　<span class="tag green">✓ 已完成</span>' : ''}</div>
     <div class="box"><b>怎麼玩</b>${esc(L.play)}</div>
     <div class="box"><b>學到什麼</b>${esc(L.learn)}</div>
-    <p style="text-align:center;font-size:calc(var(--u)*44);color:#7a6d62">走到「${esc(L.area)}」附近，關卡會用 GPS 自動開始</p>
-    <div class="btns"><button class="btn ghost" id="lc-map">看地圖</button><button class="btn" id="lc-go">${done ? '再玩一次' : '出發！'}</button></div>`,
+    <p style="text-align:center;font-size:calc(var(--u)*44);color:#7a6d62">走到「${esc(L.area)}」附近，關卡會自動開啟</p>
+    <div class="btns"><button class="btn ghost" id="lc-map">📍 帶我去</button><button class="btn" id="lc-go">${done ? '再玩一次' : '出發！'}</button></div>`,
   p => {
-    $('#lc-go', p).onclick = () => { location.href = L.file + (DEBUG ? '?skipgps' : ''); };
-    $('#lc-map', p).onclick = () => go('map');
+    $('#lc-go', p).onclick = () => {
+      const pt = P.get(L.id), here = Nav.fix && pt.lat != null && P.distanceM(Nav.fix, pt) <= pt.radius;
+      location.href = L.file + (here ? '?arrived=1' : DEBUG ? '?skipgps' : '');
+    };
+    $('#lc-map', p).onclick = () => { Nav.target = L.id; go('map'); };
   });
 }
 function checkNewClears(){
@@ -704,31 +707,23 @@ $('#av-tab-av').onclick = () => { avTab = 'av'; onEnter.avatar(); };
 $('#av-tab-fr').onclick = () => { avTab = 'fr'; onEnter.avatar(); };
 
 /* =========================================================
-   地圖（GPS 換算到手繪地圖）
+   導航：GPS 定位 → 手繪地圖上的紅點、路線指引、走到關卡自動開啟
+   座標都在 js/points.js
    ========================================================= */
-const ICONS = UI._map_icons;
-const PIN0 = [UI.map_pin[0] + UI.map_pin[2]/2, UI.map_pin[1] + UI.map_pin[3]]; // 預設：入口附近
-function buildMapMarks(){
-  const box = $('#map-marks'); box.innerHTML = '';
-  G.levels.forEach(L => {
-    const [x, y] = ICONS[L.mapIcon];
-    const m = document.createElement('div'); m.className = 'map-mark tap' + (Store.isDone(L.id) ? ' done' : '');
-    m.style.left = cu(x); m.style.top = cu(y);
-    m.innerHTML = `<span>${Store.isDone(L.id) ? '✓' : L.id}</span>`;
-    m.onclick = () => levelCard(L);
-    box.appendChild(m);
-  });
-}
-// 用最小平方法，從六關的經緯度 → 地圖上圖示的位置，算出換算公式
-function fitAffine(){
-  const P = G.levels.map(L => [L.checkpoint.lat, L.checkpoint.lng, 1]);
+const P = window.FNPoints;
+const Nav = { fix:null, watch:null, sim:false, target:null, dismissed:{}, heading:null, err:'', compass:false };
+const FAR_M = 1500;   // 離最近的關卡超過這個距離，就當作不在牧場
+
+/* ---- GPS → 地圖座標：最小平方法算仿射轉換，再用反距離加權修正，讓每個關卡的座標剛好落在地圖圖示上 ---- */
+function solveAffine(C){
+  const rows = C.map(p => [p.lat, p.lng, 1]);
   const solve = col => {
-    const T = G.levels.map(L => ICONS[L.mapIcon][col]);
     const M = [[0,0,0],[0,0,0],[0,0,0]], v = [0,0,0];
-    P.forEach((r, k) => { for(let i=0;i<3;i++){ v[i] += r[i]*T[k]; for(let j=0;j<3;j++) M[i][j] += r[i]*r[j]; } });
-    for(let i=0;i<3;i++){ // 高斯消去
-      let p = i; for(let k=i+1;k<3;k++) if(Math.abs(M[k][i]) > Math.abs(M[p][i])) p = k;
-      [M[i], M[p]] = [M[p], M[i]]; [v[i], v[p]] = [v[p], v[i]];
+    rows.forEach((r, k) => { for(let i=0;i<3;i++){ v[i] += r[i]*C[k].map[col]; for(let j=0;j<3;j++) M[i][j] += r[i]*r[j]; } });
+    for(let i=0;i<3;i++){
+      let q = i; for(let k=i+1;k<3;k++) if(Math.abs(M[k][i]) > Math.abs(M[q][i])) q = k;
+      [M[i], M[q]] = [M[q], M[i]]; [v[i], v[q]] = [v[q], v[i]];
+      if(Math.abs(M[i][i]) < 1e-12) return null;
       for(let k=i+1;k<3;k++){ const f = M[k][i]/M[i][i]; for(let j=i;j<3;j++) M[k][j] -= f*M[i][j]; v[k] -= f*v[i]; }
     }
     const x = [0,0,0];
@@ -736,30 +731,275 @@ function fitAffine(){
     return x;
   };
   const a = solve(0), b = solve(1);
-  return (lat, lng) => [a[0]*lat + a[1]*lng + a[2], b[0]*lat + b[1]*lng + b[2]];
+  return a && b ? { a, b } : null;
 }
-let toMap, mapWatch = null;
-function setPin(x, y){
-  const pin = $('#map-pin'), w = 90, h = w * UI.map_pin[3] / UI.map_pin[2];
-  place(pin, [x - w/2, y - h, w, h]);
-}
-onEnter.map = () => {
-  buildMapMarks(); setPin(...PIN0);
-  toMap = toMap || fitAffine();
-  const st = $('#map-status');
-  if(!('geolocation' in navigator)){ st.textContent = '這台裝置不支援定位，點動物圖示看關卡'; return; }
-  st.textContent = '定位中…（點動物圖示可以看關卡）';
-  mapWatch = navigator.geolocation.watchPosition(pos => {
-    const [x, y] = toMap(pos.coords.latitude, pos.coords.longitude);
-    if(x < 60 || x > 1180 || y < 700 || y > 2400){
-      setPin(...PIN0); st.textContent = '你目前不在牧場範圍內，到了園區就會顯示位置';
-    }else{
-      setPin(x, y); st.textContent = `📍 你在這裡（GPS 誤差約 ${Math.round(pos.coords.accuracy)} 公尺）`;
+let TF = null;
+function buildTransform(){
+  const C = P.all().filter(p => p.lat != null && p.map);
+  TF = null;
+  if(C.length < 3) return;
+  const A = solveAffine(C); if(!A) return;
+  const aff = (lat, lng) => [A.a[0]*lat + A.a[1]*lng + A.a[2], A.b[0]*lat + A.b[1]*lng + A.b[2]];
+  const res = C.map(p => { const m = aff(p.lat, p.lng); return [p.map[0] - m[0], p.map[1] - m[1]]; });
+  const fwd = (lat, lng) => {
+    const m = aff(lat, lng); let wx = 0, wy = 0, ws = 0;
+    C.forEach((p, i) => { const d = P.distanceM({lat, lng}, p); const w = 1 / (d*d + 25); wx += w*res[i][0]; wy += w*res[i][1]; ws += w; });
+    return [m[0] + wx/ws, m[1] + wy/ws];
+  };
+  const det = A.a[0]*A.b[1] - A.a[1]*A.b[0];
+  const lats = C.map(p => p.lat), lngs = C.map(p => p.lng);
+  const box = { la0:Math.min(...lats), la1:Math.max(...lats), ln0:Math.min(...lngs), ln1:Math.max(...lngs) };
+  const inv = (x, y) => { // 地圖 → GPS（電腦模擬用）：先在牧場範圍內粗找，再用牛頓法修正
+    let lat = 0, lng = 0, best = Infinity;
+    const pl = (box.la1 - box.la0) * .6 + 1e-4, pn = (box.ln1 - box.ln0) * .6 + 1e-4;
+    for(let i=0;i<=60;i++) for(let j=0;j<=60;j++){
+      const la = box.la0 - pl + (box.la1 - box.la0 + 2*pl) * i/60, ln = box.ln0 - pn + (box.ln1 - box.ln0 + 2*pn) * j/60;
+      const [fx, fy] = fwd(la, ln), e = Math.hypot(fx - x, fy - y);
+      if(e < best){ best = e; lat = la; lng = ln; }
     }
-  }, () => { st.textContent = '無法定位（請允許定位權限），點動物圖示看關卡'; },
-  { enableHighAccuracy:true, maximumAge:3000, timeout:15000 });
-};
-function stopMapGPS(){ if(mapWatch !== null){ navigator.geolocation.clearWatch(mapWatch); mapWatch = null; } }
+    const h = 1e-6;
+    for(let k=0;k<20;k++){
+      const [fx, fy] = fwd(lat, lng), ex = fx - x, ey = fy - y;
+      if(Math.hypot(ex, ey) < .5) break;
+      const [ax, ay] = fwd(lat + h, lng), [bx, by] = fwd(lat, lng + h);
+      const j11 = (ax - fx)/h, j21 = (ay - fy)/h, j12 = (bx - fx)/h, j22 = (by - fy)/h, d = j11*j22 - j12*j21;
+      if(!d) break;
+      let dLat = ( j22*ex - j12*ey) / d, dLng = (-j21*ex + j11*ey) / d;
+      const step = Math.hypot(dLat, dLng), cap = .0005;           // 一次最多修正約 50 公尺，避免跳太遠
+      if(step > cap){ dLat *= cap/step; dLng *= cap/step; }
+      lat -= dLat; lng -= dLng;
+    }
+    return { lat, lng };
+  };
+  // 1 公尺在地圖上大約幾個設計稿像素（畫 GPS 誤差圈用）
+  const c = C[0], dLat = 10 / 111320, dLng = 10 / (111320 * Math.cos(c.lat * Math.PI / 180));
+  const p0 = fwd(c.lat, c.lng), pN = fwd(c.lat + dLat, c.lng), pE = fwd(c.lat, c.lng + dLng);
+  const ppm = (Math.hypot(pN[0]-p0[0], pN[1]-p0[1]) + Math.hypot(pE[0]-p0[0], pE[1]-p0[1])) / 20;
+  TF = { fwd, inv, ppm };
+}
+buildTransform();
+
+/* ---- 目標與距離 ---- */
+function levelInfo(L){
+  const p = P.get(L.id);
+  if(!Nav.fix || p.lat == null) return { L, p, d:Infinity, brg:0 };
+  return { L, p, d:P.distanceM(Nav.fix, p), brg:P.bearing(Nav.fix, p) };
+}
+function currentTarget(){
+  const todo = G.levels.filter(L => !Store.isDone(L.id));
+  if(Nav.target){ const L = G.levels.find(x => x.id === Nav.target); if(L) return levelInfo(L); }
+  if(!todo.length) return null;
+  const infos = todo.map(levelInfo);
+  return Nav.fix ? infos.sort((a, b) => a.d - b.d)[0] : infos[0];
+}
+const fmtDist = d => d >= 1000 ? (d/1000).toFixed(1) + ' 公里' : Math.round(d) + ' 公尺';
+
+/* ---- 開始定位 ---- */
+function startNav(){
+  if(Nav.watch !== null || Nav.sim) return;
+  if(!('geolocation' in navigator)){ Nav.err = '這台裝置不支援定位'; renderNav(); return; }
+  Nav.err = ''; renderNav();
+  Nav.watch = navigator.geolocation.watchPosition(pos => {
+    Store.setJSON('navOn', true);
+    if(Nav.sim) return;
+    onFix(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+  }, e => {
+    Nav.err = e.code === 1 ? '沒有定位權限：請到手機設定允許瀏覽器使用位置' : '暫時抓不到 GPS 訊號，請到空曠的地方';
+    if(e.code === 1){ navigator.geolocation.clearWatch(Nav.watch); Nav.watch = null; }
+    renderNav();
+  }, { enableHighAccuracy:true, maximumAge:2000, timeout:20000 });
+}
+function onFix(lat, lng, acc){
+  Nav.fix = { lat, lng, acc }; Nav.err = '';
+  renderNav(); checkArrive();
+}
+
+/* ---- 走到關卡：自動開啟 ---- */
+function checkArrive(){
+  if(!G.config.autoOpen || !Nav.fix || current === 'title') return;
+  // 找出範圍內、還沒完成的關卡；範圍重疊時（例如羊區和牛媽媽）先開最近的
+  const inside = [];
+  for(const L of G.levels){
+    const p = P.get(L.id); if(p.lat == null) continue;
+    const d = P.distanceM(Nav.fix, p);
+    if(d > p.radius + 20) delete Nav.dismissed[L.id];           // 走遠了，下次回來再提醒
+    if(Store.isDone(L.id) || Nav.dismissed[L.id] || d > p.radius) continue;
+    if(Nav.fix.acc > Math.max(p.radius * 2, 40)) continue;      // GPS 太不準時不觸發
+    inside.push({ L, d });
+  }
+  inside.sort((a, b) => a.d - b.d);
+  for(const { L } of inside){
+    if($('#modal').classList.contains('on')) return;
+    Nav.dismissed[L.id] = true;
+    try{ navigator.vibrate && navigator.vibrate([200, 100, 200]); }catch(e){}
+    sfxGood();
+    modal(`<img class="big-pic" src="${A('mimi')}" style="max-height:calc(var(--u)*480)">
+      <h2>你到了「${esc(L.area)}」！</h2>
+      <div class="sub">第 ${L.id} 關　${esc(L.name)}　開啟了</div>
+      <div class="box"><b>怎麼玩</b>${esc(L.play)}</div>
+      <div class="btns"><button class="btn ghost" id="ar-later">等等再玩</button><button class="btn" id="ar-go">開始闖關！</button></div>`,
+    pp => {
+      $('#ar-go', pp).onclick = () => { location.href = L.file + '?arrived=1'; };
+      $('#ar-later', pp).onclick = closeModal;
+    });
+    return;
+  }
+}
+
+/* ---- 指南針（讓箭頭指向真實方向） ---- */
+async function startCompass(){
+  try{
+    if(typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){
+      if(await DeviceOrientationEvent.requestPermission() !== 'granted'){ toast('沒有方向感測權限'); return; }
+    }
+  }catch(e){ return; }
+  const onOri = e => {
+    let h = null;
+    if(typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;            // iPhone
+    else if(e.absolute && typeof e.alpha === 'number') h = (360 - e.alpha) % 360;        // Android
+    if(h === null) return;
+    const so = (screen.orientation && screen.orientation.angle) || 0;
+    Nav.heading = (h + so) % 360; Nav.compass = true;
+    if(current === 'map') renderArrow();
+  };
+  if('ondeviceorientationabsolute' in window) addEventListener('deviceorientationabsolute', onOri);
+  else addEventListener('deviceorientation', onOri);
+  setTimeout(() => { if(!Nav.compass) toast('這台裝置沒有指南針\n請看地圖上的紅色虛線'); }, 2000);
+}
+
+/* ---- 畫面：地圖 ---- */
+function buildMapMarks(){
+  const box = $('#map-marks'); box.innerHTML = '';
+  const t = currentTarget();
+  G.levels.forEach(L => {
+    const p = P.get(L.id), [x, y] = p.map;
+    const m = document.createElement('div');
+    m.className = 'map-mark tap' + (Store.isDone(L.id) ? ' done' : '') + (t && t.L.id === L.id ? ' target' : '');
+    m.style.left = cu(x); m.style.top = cu(y);
+    m.innerHTML = `<span>${Store.isDone(L.id) ? '✓' : L.id}</span>`;
+    m.onclick = e => { e.stopPropagation(); levelCard(L); };
+    box.appendChild(m);
+  });
+}
+function mePos(){
+  if(!Nav.fix || !TF) return null;
+  const near = Math.min(...P.levels().filter(p => p.lat != null).map(p => P.distanceM(Nav.fix, p)));
+  if(near > FAR_M) return { far:near };
+  return { xy:TF.fwd(Nav.fix.lat, Nav.fix.lng) };
+}
+function renderNav(){
+  if(current === 'map') renderMap();
+  if(current === 'home') renderHomeNav();
+}
+function renderMap(){
+  buildMapMarks();
+  const me = $('#me'), route = $('#map-route'), txt = $('#nav-text');
+  const pos = mePos(), t = currentTarget();
+  route.innerHTML = '';
+  if(pos && pos.xy){
+    const [x, y] = pos.xy, r = Math.max(30, Math.min(260, (Nav.fix.acc || 10) * TF.ppm));
+    me.style.display = ''; me.style.left = cu(x); me.style.top = cu(y);
+    $('.me-acc', me).style.cssText = `width:${cu(r*2)};height:${cu(r*2)};margin:${cu(-r)} 0 0 ${cu(-r)}`;
+    $('.me-label', me).textContent = Nav.sim ? '模擬' : '你';
+    if(t && t.d !== Infinity){
+      const [tx, ty] = t.p.map;
+      route.innerHTML = `<line x1="${x}" y1="${y}" x2="${tx}" y2="${ty}" stroke="#d83a2e" stroke-width="10" stroke-dasharray="26 20" stroke-linecap="round"/>`;
+    }
+  }else me.style.display = 'none';
+
+  let html;
+  if(!G.levels.some(L => !Store.isDone(L.id)) && !Nav.target) html = '<b>六關全部完成了！🎉</b><br>到個人資料兌換免費鮮奶吧';
+  else if(Nav.err) html = `<b>${esc(Nav.err)}</b><br><span class="tap link" id="nav-retry">再試一次</span>`;
+  else if(Nav.watch === null && !Nav.sim) html = `<b>開啟定位，看看你在哪裡</b><br><span class="tap link" id="nav-retry">📍 開啟定位</span>`;
+  else if(!Nav.fix) html = '<b><span class="spin">🌀</span> 定位中…</b><br>第一次可能要等 10 幾秒，到空曠的地方比較快';
+  else if(!TF) html = '<b>地圖還沒校正</b><br>js/points.js 至少要有 3 個點的座標';
+  else if(pos && pos.far) html = `<b>你目前不在牧場裡</b><br>離最近的關卡約 ${fmtDist(pos.far)}，到了園區就會顯示位置`;
+  else if(t){
+    const inside = t.d <= t.p.radius;
+    html = inside
+      ? `<b>你就在第 ${t.L.id} 關「${esc(t.L.area)}」！</b><br><span class="tap link" id="nav-play">開始闖關 ›</span>`
+      : `<b>前往第 ${t.L.id} 關　${esc(t.L.name)}</b><br>${esc(t.L.area)}・往<b>${P.dirName(t.brg)}</b>走約 <b>${fmtDist(t.d)}</b>`
+        + `<small>GPS 誤差約 ${Math.round(Nav.fix.acc)} 公尺${Nav.target ? '・<span class="tap link" id="nav-auto">改成自動選最近的</span>' : '・自動選最近的關卡'}</small>`;
+  }else html = '';
+  txt.innerHTML = html;
+  const rt = $('#nav-retry'); if(rt) rt.onclick = () => { Nav.err = ''; startNav(); };
+  const pl = $('#nav-play'); if(pl) pl.onclick = () => { location.href = t.L.file + '?arrived=1'; };
+  const au = $('#nav-auto'); if(au) au.onclick = () => { Nav.target = null; renderMap(); };
+  renderArrow();
+  $('#btn-compass').style.display = Nav.compass ? 'none' : '';
+  $('#btn-sim-off').style.display = Nav.sim ? '' : 'none';
+}
+function renderArrow(){
+  const arrow = $('#nav-arrow'), t = currentTarget(), pos = mePos();
+  if(!t || !pos || !pos.xy || t.d === Infinity || t.d <= t.p.radius){ arrow.style.visibility = 'hidden'; return; }
+  arrow.style.visibility = '';
+  let deg;
+  if(Nav.compass && Nav.heading !== null) deg = t.brg - Nav.heading;          // 手機朝向 → 真實方向
+  else { const [x, y] = pos.xy, [tx, ty] = t.p.map; deg = Math.atan2(tx - x, -(ty - y)) * 180 / Math.PI; } // 地圖上的方向
+  arrow.style.transform = `rotate(${deg}deg)`;
+  arrow.title = Nav.compass ? '照箭頭方向走' : '地圖上的方向';
+}
+onEnter.map = () => { startNav(); renderMap(); };
+$('#btn-compass').onclick = startCompass;
+
+/* ---- 主畫面：米米提示下一關在哪 ---- */
+function navHint(){
+  const t = currentTarget(), pos = mePos();
+  if(!t || !pos || !pos.xy || t.d === Infinity) return null;
+  if(t.d <= t.p.radius) return `你已經在「${t.L.area}」了！第 ${t.L.id} 關可以開始囉～`;
+  return `第 ${t.L.id} 關「${t.L.area}」在${P.dirName(t.brg)}方約 ${fmtDist(t.d)}，點右下角指南針看地圖！`;
+}
+function renderHomeNav(){ const h = navHint(); if(h && !homeTalked) $('#bubble-text').textContent = h; }
+let homeTalked = false;
+
+/* ---- 電腦模擬：網址加 ?debug，在地圖上點一下就把「你」移過去 ---- */
+$('#s-map').addEventListener('click', e => {
+  if(!DEBUG || !TF || e.target.closest('.tap, .paper, .map-mark')) return;
+  const r = $('#stage').getBoundingClientRect();
+  const x = (e.clientX - r.left) / U, y = (e.clientY - r.top) / U;
+  if(y > 2300) return;
+  Nav.sim = true; const ll = TF.inv(x, y);
+  onFix(ll.lat, ll.lng, 6);
+});
+$('#btn-sim-off').onclick = () => { Nav.sim = false; Nav.fix = null; renderMap(); startNav(); };
+
+/* ---- 座標採集（到牧場用）：網址加 ?debug，地圖右下「採集」 ---- */
+$('#btn-collect').onclick = collectPanel;
+function collectPanel(){
+  const got = P.collected(), f = Nav.sim ? null : Nav.fix;
+  const rows = [...G.levels.map(L => ({ id:String(L.id), name:`第 ${L.id} 關　${L.area}` })), { id:'entrance', name:'入口（幫地圖定位更準）' }]
+    .map(r => `<button class="btn ghost cl-row" data-id="${r.id}" style="width:100%;text-align:left;margin-top:calc(var(--u)*16)">
+      ${got[r.id] ? '✅' : '⬜'} ${esc(r.name)}${got[r.id] ? `<br><small style="font-size:calc(var(--u)*36);font-weight:400">${got[r.id].lat}, ${got[r.id].lng}（±${got[r.id].acc}m）</small>` : ''}</button>`).join('');
+  modal(`<h2>座標採集</h2>
+    <div class="sub">${f ? `目前 GPS 誤差 <b style="color:${f.acc <= 10 ? '#3d7a3a' : '#c9573f'}">±${Math.round(f.acc)} 公尺</b>（10 以內最好）` : '還沒有真實 GPS 定位（模擬位置不能採集）'}</div>
+    <p style="font-size:calc(var(--u)*42);margin:0">走到關卡的位置，等誤差變小，再按那一關：</p>
+    ${rows}
+    <div class="btns"><button class="btn ghost" id="cl-clear">清除採集</button><button class="btn" id="cl-export">匯出</button></div>`,
+  pp => {
+    $$('.cl-row', pp).forEach(b => b.onclick = () => {
+      if(!f){ sfxBad(); toast('要有真實 GPS 定位才能採集'); return; }
+      if(f.acc > 25 && !confirm(`GPS 誤差 ±${Math.round(f.acc)} 公尺有點大，還是要存嗎？`)) return;
+      P.save(b.dataset.id, f.lat, f.lng, f.acc); buildTransform(); sfxGood(); collectPanel();
+    });
+    $('#cl-clear', pp).onclick = () => { if(confirm('清除這支手機上採集的座標？')){ P.clearCollected(); buildTransform(); collectPanel(); } };
+    $('#cl-export', pp).onclick = () => {
+      const text = P.exportText();
+      modal(`<h2>貼回 js/points.js</h2><div class="sub">把 POINTS 那一段整段換掉</div>
+        <textarea readonly style="width:100%;height:calc(var(--u)*900);font:calc(var(--u)*32)/1.4 ui-monospace,monospace">${esc(text)}</textarea>
+        <div class="btns"><button class="btn" id="cl-copy">複製</button></div>`,
+      p3 => $('#cl-copy', p3).onclick = async () => {
+        try{ await navigator.clipboard.writeText(text); toast('已複製'); }
+        catch(e){ const t = $('textarea', p3); t.select(); document.execCommand('copy'); toast('已複製'); }
+      });
+    };
+  });
+}
+
+// 已經允許過定位的話，一打開遊戲就開始定位（才能在走到關卡時自動開啟）
+try{
+  if(navigator.permissions) navigator.permissions.query({ name:'geolocation' }).then(s => { if(s.state === 'granted') startNav(); }).catch(() => {});
+  else if(Store.getJSON('navOn')) startNav();
+}catch(e){}
 
 /* =========================================================
    標題與啟動

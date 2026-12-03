@@ -6,6 +6,7 @@
 <title>第一關｜兔兔找找看</title>
 <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
 <script src="../js/store.js"></script>
+<script src="../js/points.js"></script>
 <script src="../js/ar-common.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../css/level.css">
@@ -68,7 +69,7 @@
     <div class="mimi">🎉🐰🎉</div>
     <h1>第一關完成！</h1>
     <p>兔兔們都吃飽了，謝謝你～</p>
-    <div class="big">+<span id="reward">50</span> 飛牛幣</div>
+    <div class="big">+<span id="reward">200</span> 飛牛幣</div>
     <div class="muted">目前共有 <b id="coins">0</b> 飛牛幣</div>
     <button id="btn-back">回到地圖</button>
   </div>
@@ -80,14 +81,14 @@
 /* ========= 設定（現場實測後修改） ========= */
 const CONFIG = {
   // TODO：到飛牛牧場兔子區用手機量實際座標再填入（目前為暫定值）
-  checkpoint: { lat: 24.4905, lng: 120.7245, radius: 25 }, // radius：公尺，GPS 誤差約 5~15m，建議 20~30
+  checkpoint: { lat: 24.4905, lng: 120.7245, radius: 25 }, // 備用；實際座標請改 js/points.js // radius：公尺，GPS 誤差約 5~15m，建議 20~30
   holeCount: 6,        // 兔子洞數量
   rabbitCount: 3,      // 其中有兔子的洞
   holeDistance: 2.6,   // 洞離玩家距離（公尺）
   gazeAngle: 12,       // 準心離洞幾度內算「看著」
   gazeTime: 800,       // 看多久（毫秒）會揭曉
   feedAngle: 22,       // 丟胡蘿蔔時兔子要在幾度內才算丟中
-  reward: 50
+  reward: 200
 };
 
 const { $, toast, hint, tween } = FN;
